@@ -1,0 +1,326 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidFriendCode(code) {
+      return code is string && code.size() >= 10 && code.size() <= 16 && code.matches('^PULSE-[A-Z0-9]{4,10}$');
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 400;
+    }
+
+    function isValidSubjectsList(list) {
+      return list is list
+        && list.size() <= 12
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].keys().hasAll(['name', 'seconds'])
+          && list[0].keys().hasOnly(['name', 'seconds'])
+          && list[0].name is string
+          && list[0].name.size() >= 1
+          && list[0].name.size() <= 60
+          && list[0].seconds is number
+          && list[0].seconds >= 0
+          && list[0].seconds <= 86400
+        ));
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'username',
+          'photoURL',
+          'friendCode',
+          'shareTotalTime',
+          'shareSubjects',
+          'allowRequests',
+          'todayDate',
+          'todayTotalSeconds',
+          'todaySubjects',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'username',
+          'photoURL',
+          'friendCode',
+          'shareTotalTime',
+          'shareSubjects',
+          'allowRequests',
+          'todayDate',
+          'todayTotalSeconds',
+          'todaySubjects',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && isValidUsername(data.username)
+        && isValidPhotoUrl(data.photoURL)
+        && isValidFriendCode(data.friendCode)
+        && data.shareTotalTime is bool
+        && data.shareSubjects is bool
+        && data.allowRequests is bool
+        && isValidDateString(data.todayDate)
+        && data.todayTotalSeconds is number && data.todayTotalSeconds >= 0 && data.todayTotalSeconds <= 86400
+        && isValidSubjectsList(data.todaySubjects)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidFriendCodeIndex(data) {
+      return data.keys().hasAll(['code', 'uid', 'username', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['code', 'uid', 'username', 'displayName', 'createdAt'])
+        && isValidFriendCode(data.code)
+        && isValidId(data.uid)
+        && isValidUsername(data.username)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUsernameIndex(data) {
+      return data.keys().hasAll(['username', 'uid', 'friendCode', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['username', 'uid', 'friendCode', 'displayName', 'createdAt'])
+        && isValidUsername(data.username)
+        && isValidId(data.uid)
+        && isValidFriendCode(data.friendCode)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll([
+          'id',
+          'fromUid',
+          'fromName',
+          'fromUsername',
+          'fromPhotoURL',
+          'toUid',
+          'toName',
+          'toUsername',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'fromUid',
+          'fromName',
+          'fromUsername',
+          'fromPhotoURL',
+          'toUid',
+          'toName',
+          'toUsername',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 60
+        && isValidUsername(data.fromUsername)
+        && isValidPhotoUrl(data.fromPhotoURL)
+        && data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 60
+        && isValidUsername(data.toUsername)
+        && data.status in ['pending', 'accepted', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidFriendship(data) {
+      return data.keys().hasAll(['id', 'memberA', 'memberB', 'requestId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'memberA', 'memberB', 'requestId', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.memberA)
+        && isValidId(data.memberB)
+        && data.memberA < data.memberB
+        && data.id == data.memberA + '_' + data.memberB
+        && isValidId(data.requestId)
+        && data.createdAt == request.time;
+    }
+
+    function isValidPrivateAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() <= 160
+        && data.updatedAt == request.time;
+    }
+
+    // 1. Public non-PII profiles (get by UID only; no scraping list)
+    match /publicProfiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(uid) && uid == request.auth.uid && isValidPublicProfile(incoming());
+      allow update: if isVerified()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().friendCode == existing().friendCode
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'username',
+          'photoURL',
+          'shareTotalTime',
+          'shareSubjects',
+          'allowRequests',
+          'todayDate',
+          'todayTotalSeconds',
+          'todaySubjects',
+          'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(uid) && uid == request.auth.uid;
+    }
+
+    // 2. Exact-match Friend Code lookup
+    match /friendCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(code)
+        && isValidFriendCode(code)
+        && isValidFriendCodeIndex(incoming())
+        && incoming().code == code
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(code)
+        && isValidFriendCodeIndex(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName']);
+      allow delete: if isVerified() && isValidId(code) && existing().uid == request.auth.uid;
+    }
+
+    // 3. Exact-match Username lookup
+    match /usernames/{username} {
+      allow get: if isSignedIn() && isValidId(username);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(username)
+        && isValidUsername(username)
+        && isValidUsernameIndex(incoming())
+        && incoming().username == username
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(username)
+        && isValidUsernameIndex(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().friendCode == existing().friendCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+      allow delete: if isVerified() && isValidId(username) && existing().uid == request.auth.uid;
+    }
+
+    // 4. Friend Requests (scoped strictly to sender and recipient)
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && incoming().id == requestId
+        && requestId == incoming().fromUid + '_' + incoming().toUid
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(incoming().toUid))
+        && get(/databases/$(database)/documents/publicProfiles/$(incoming().toUid)).data.allowRequests == true;
+      allow update: if isVerified()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && existing().status == 'pending'
+        && existing().toUid == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().status in ['accepted', 'rejected']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerified()
+        && isValidId(requestId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    // 5. Mutual Friendships (created atomically with accepted request)
+    match /friendships/{friendshipId} {
+      allow get: if isSignedIn()
+        && isValidId(friendshipId)
+        && (existing().memberA == request.auth.uid || existing().memberB == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.memberA == request.auth.uid || resource.data.memberB == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(friendshipId)
+        && isValidFriendship(incoming())
+        && incoming().id == friendshipId
+        && (incoming().memberA == request.auth.uid || incoming().memberB == request.auth.uid)
+        && getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.status == 'accepted'
+        && getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.toUid == request.auth.uid
+        && (
+          (getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.fromUid == incoming().memberA
+            && getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.toUid == incoming().memberB)
+          || (getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.fromUid == incoming().memberB
+            && getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.toUid == incoming().memberA)
+        );
+      allow update: if false;
+      allow delete: if isVerified()
+        && isValidId(friendshipId)
+        && (existing().memberA == request.auth.uid || existing().memberB == request.auth.uid);
+    }
+
+    // 6. Strictly Private Account PII (email etc.)
+    match /users/{uid}/private/account {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if isVerified() && isValidId(uid) && request.auth.uid == uid && isValidPrivateAccount(incoming());
+      allow delete: if isVerified() && isValidId(uid) && request.auth.uid == uid;
+    }
+  }
+}

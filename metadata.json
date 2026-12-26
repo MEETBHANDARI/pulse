@@ -1,0 +1,6 @@
+{
+  "name": "PULSE",
+  "description": "Your ambition deserves a recovery plan. Track study habits, understand burnout risk, and recover intelligently.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
